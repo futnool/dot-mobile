@@ -22,3 +22,10 @@ Gonderilen anime gorselinden Android launcher ikonlari mipmap klasorlerine eklen
 - Instagram hikâye URL desteği denemesi ve oturumla erişilebilen aktif hikâyeleri listeleme.
 - Hikâye indirmesi tamamlanınca ayrı başarı bildirimi.
 - Platformlar oturum, erişim ve hız kısıtlaması uygulayabilir. Gerçek cihazda henüz test edilmedi.
+
+## v4.2 RedNote (Xiaohongshu)
+- RedNote ve xhslink.com URL'leri otomatik algılanır.
+- Herkese açık fotoğraf/video gönderileri mevcut yt-dlp üzerinden denenir; platformun extractor desteği ve erişim izinleri belirleyicidir.
+- RedNote çoklu fotoğraf gönderilerinin tamamını indirme henüz doğrulanmadı; bu bir garanti değildir.
+- GitHub Actions ve Android telefonda gerçek RedNote bağlantılarıyla test gereklidir.
+- Önceki v4.1 paketindeki yanlış chaquopy compileOptions/kotlinOptions blokları kaldırıldı.

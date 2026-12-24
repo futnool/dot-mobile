@@ -1,5 +1,6 @@
 """DOT Mobile: yt-dlp + Instaloader, all processing on Android."""
 import os, glob, shutil, uuid, re, json
+from urllib.parse import urlparse
 import yt_dlp
 
 _loader = None
@@ -84,6 +85,12 @@ def download(url, mode, gallery, directory):
     job = os.path.join(directory, uuid.uuid4().hex)
     os.makedirs(job, exist_ok=True)
     try:
+        parsed = urlparse(url.strip())
+        host = (parsed.hostname or "").lower()
+        is_rednote = host in ("xiaohongshu.com", "xhslink.com") or host.endswith((".xiaohongshu.com", ".xhslink.com"))
+        # RedNote public notes and short share links are attempted through yt-dlp.
+        # Some photo posts, login-gated notes and short links are not supported by
+        # the installed extractor; report that limitation rather than fake success.
         # Direct Instagram story links: yt-dlp may support some public/authorized stories.
         # If access requires login, users can use the story list with their own account.
         story_match = re.search(r"instagram\.com/stories/([^/?#]+)/([0-9]+)", url)
@@ -120,8 +127,15 @@ def download(url, mode, gallery, directory):
                 "progress_hooks": [_hook]}
         if gallery == "first":
             opts["playlist_items"] = "1"
-        with yt_dlp.YoutubeDL(opts) as dl:
-            dl.download([url])
+        if is_rednote:
+            opts["http_headers"] = {"Referer": "https://www.xiaohongshu.com/", "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"}
+        try:
+            with yt_dlp.YoutubeDL(opts) as dl:
+                dl.download([url])
+        except Exception as exc:
+            if is_rednote:
+                raise RuntimeError("RedNote içeriği indirilemedi. Gönderi herkese açık olmayabilir, giriş gerektirebilir veya bu bağlantı mevcut indirme motorunda desteklenmiyor. Ayrıntı: " + str(exc)[:180]) from exc
+            raise
         files = [x for x in glob.glob(os.path.join(job, "**"), recursive=True) if os.path.isfile(x)]
         if not files:
             raise RuntimeError("İçerik bulunamadı; oturum veya erişim kısıtlaması olabilir.")
