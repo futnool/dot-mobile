@@ -1,6 +1,16 @@
 package com.dot.mobile
 
 import android.app.Activity
+import android.app.Dialog
+import android.app.DownloadManager
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.WebChromeClient
+import android.webkit.DownloadListener
+import android.widget.LinearLayout
+import android.widget.Button
+import android.widget.TextView
+import android.graphics.Color
 import android.net.Uri
 import android.content.Intent
 import android.content.ClipData
@@ -90,6 +100,61 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showStoryBrowser(site: String, platform: String) {
+        val dialog = Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen)
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(17, 12, 28)) }
+        val close = Button(this).apply {
+            text = "← DOT / BÜNO'ya dön"
+            setOnClickListener { dialog.dismiss() }
+        }
+        val notice = TextView(this).apply {
+            text = "Kullanıcı adı panoya kopyalandı. Siteye yapıştırıp ara. CAPTCHA çıkarsa dokunarak tamamla. Bu sayfa üçüncü taraf hizmettir."
+            setTextColor(Color.WHITE)
+            setPadding(18, 10, 18, 10)
+        }
+        val browser = WebView(this)
+        browser.settings.javaScriptEnabled = true
+        browser.settings.domStorageEnabled = true
+        browser.settings.javaScriptCanOpenWindowsAutomatically = false
+        browser.settings.setSupportMultipleWindows(false)
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(browser, true)
+        browser.webChromeClient = WebChromeClient()
+        browser.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                val url = request?.url ?: return true
+                return url.scheme !in listOf("https", "http")
+            }
+        }
+        browser.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            try {
+                val uri = Uri.parse(url)
+                if (uri.scheme != "https" && uri.scheme != "http") throw IllegalArgumentException("Desteklenmeyen bağlantı")
+                val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                val req = DownloadManager.Request(uri)
+                    .setTitle(name)
+                    .setMimeType(mimeType ?: "application/octet-stream")
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "DOT/" + name)
+                req.addRequestHeader("User-Agent", userAgent ?: "Mozilla/5.0")
+                val cookies = CookieManager.getInstance().getCookie(url)
+                if (!cookies.isNullOrBlank()) req.addRequestHeader("Cookie", cookies)
+                val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                manager.enqueue(req)
+                notifyJs("ig", "⬇️ İndirme başlatıldı: " + name)
+            } catch (e: Exception) {
+                notifyJs("igError", "İndirme başlatılamadı: " + (e.message ?: "Bilinmeyen hata"))
+            }
+        }
+        layout.addView(close)
+        layout.addView(notice)
+        layout.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
+        dialog.setContentView(layout)
+        dialog.setOnDismissListener { browser.stopLoading(); browser.destroy() }
+        dialog.show()
+        browser.loadUrl(site)
+    }
+
     inner class Bridge {
         @JavascriptInterface fun pasteRednoteClipboard() {
             runOnUiThread {
@@ -114,6 +179,22 @@ class MainActivity : Activity() {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dy.kukutool.com/rednote-downloader")))
                 } catch (e: Exception) {
                     notifyJs("error", "Web çözümleyici açılamadı: " + (e.message ?: "Bilinmeyen hata"))
+                }
+            }
+        }
+        @JavascriptInterface fun openStoryHelper(platform: String, username: String) {
+            runOnUiThread {
+                try {
+                    if (platform !in listOf("instagram", "tiktok") || !username.matches(Regex("[a-zA-Z0-9._]{2,32}"))) {
+                        notifyJs("igError", "Geçersiz kullanıcı adı veya platform")
+                        return@runOnUiThread
+                    }
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("DOT kullanıcı adı", username))
+                    val site = if (platform == "instagram") "https://www.storysaver.net/tr" else "https://ssstik.io/tr/download-tiktok-stories"
+                    showStoryBrowser(site, platform)
+                } catch (e: Exception) {
+                    notifyJs("igError", "Uygulama içi çözümleyici açılamadı: " + (e.message ?: "Bilinmeyen hata"))
                 }
             }
         }
@@ -161,23 +242,6 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     notifyJs("tiktokStoryError", (e.message ?: e.toString()).take(500))
                 }
-            }
-        }
-        @JavascriptInterface fun instagramLogin(username: String, password: String) {
-            worker.execute {
-                try {
-                    if (!Python.isStarted()) Python.start(AndroidPlatform(this@MainActivity))
-                    val py = Python.getInstance().getModule("downloader")
-                    notifyJs("ig", py.callAttr("login", username, password).toString())
-                } catch (e: Exception) { notifyJs("igError", (e.message ?: e.toString()).take(500)) }
-            }
-        }
-        @JavascriptInterface fun instagramTwoFactor(code: String) {
-            worker.execute {
-                try {
-                    val py = Python.getInstance().getModule("downloader")
-                    notifyJs("ig", py.callAttr("two_factor", code).toString())
-                } catch (e: Exception) { notifyJs("igError", (e.message ?: e.toString()).take(500)) }
             }
         }
         @JavascriptInterface fun instagramStories(username: String) {

@@ -1,9 +1,1 @@
-DOT BÜNO İndirici v4.3 - TAM ANDROID PROJESİ
-
-1. ZIP dosyasını aç.
-2. GitHub deposunda eski dosyaları silmek yerine mevcut dosyaların üzerine aynı yollarla tüm proje dosyalarını yükle. GitHub web arayüzünde klasör yüklemek için ZIP içeriğini bilgisayarda açıp dosyaları sürükleyebilirsin. Gizli .github klasörü de dahil olmalı.
-3. Commit changes yap.
-4. Actions > DOT Mobile APK derlemesinin tamamlanmasını bekle.
-5. Artifacts > DOT-Mobile-APK içinden APK indirip telefona kur.
-
-NOT: Bu ZIP APK değil, GitHub Actions ile APK üreten tam kaynak projedir. Instagram girişsiz hikâye erişimi garanti değildir. RedNote bazı bağlantıları desteklemeyebilir.
+DOT BÜNO v4.9 — ZIP içeriğini mevcut GitHub deposunun köküne yükle; Actions ile APK derle. Girişsiz web yardımcıları siteleri dış tarayıcıda açar, sonuçları otomatik içeri çekmez.

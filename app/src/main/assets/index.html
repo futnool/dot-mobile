@@ -84,17 +84,19 @@ body.blue{--accent:#58b7ff;--line:#274c68}body.amoled{--bg:#000;--card:#090909;-
 <div id="igStoryExtras" class="hidden">
 <label>Instagram hikâye bağlantısı (girişsiz dene)</label>
 <div class="urlrow"><input id="storyurl" placeholder="https://www.instagram.com/stories/..."><button onclick="tryPublicStory()">⬇️ Dene</button></div>
-<p class="small">Instagram hesabınla oturum açmak istersen aşağıdaki alanları kullan. Şifreyi indirme geçmişine kaydetmiyoruz.</p>
-<label>Instagram kullanıcı adın</label><input id="iguser" autocomplete="username" placeholder="kullaniciadi">
-<label>Şifre</label><input id="igpass" type="password" autocomplete="current-password" placeholder="••••••••">
-<button class="primary" onclick="login()">🔐 Instagram oturumu aç</button>
-<label>İki aşamalı doğrulama kodu (istenirse)</label><input id="igcode" inputmode="numeric" placeholder="123456"><button onclick="DOT.instagramTwoFactor(val('igcode'))">Kodu doğrula</button>
+<p class="small">Hesap girişi kullanılmaz. Doğrudan arama başarısız olursa herkese açık hikâyeleri StorySaver üzerinden kontrol edebilirsin.</p>
 </div>
 <div id="igstatus" class="status small"></div>
+<div class="card" style="margin-top:14px;background:rgba(112,55,157,.13)">
+<strong>💙 Uygulama içi hikâye çözümleyici</strong>
+<p class="small" id="storyHelperDescription">TikTok için SSSTik, uygulamanın içinde açılır. Siteyi kullanırken CAPTCHA çıkarsa sen dokunarak doğrularsın.</p>
+<button id="storyHelperBtn" onclick="openStoryHelper()">📖 Uygulama içinde çözümle</button>
+<p class="small">Üçüncü taraf hizmet açılır. Kullanıcı adını kendin yapıştırıp ararsın. Site doğrulaması ve sonuçlar bu uygulamanın içindeki web görünümünde kalır; otomatik veri çekme henüz desteklenmez.</p>
+</div></div>
 </section>
 </div><div class="page" id="page-history"><section class="card"><h2>🕓 İndirme geçmişi</h2><div id="history" class="small"></div><button style="margin-top:12px" onclick="if(confirm('Geçmiş temizlensin mi?')){localStorage.removeItem('dotHistory');renderHistory()}">Geçmişi temizle</button></section>
 </div><div class="page" id="page-settings"><section class="card"><h2>⚙️ Görünüm</h2><label>Tema</label><select id="theme" onchange="setTheme(this.value)"><option value="default">💜 Mor</option><option value="blue">💙 Mavi</option><option value="amoled">🖤 AMOLED siyah</option></select><p class="small">Ses modu MP3'e dönüştürmez; özgün ses formatını kaydeder. RedNote fotoğraf/video bağlantıları denenir; çoklu görseller ve kısa bağlantılar platformun erişimine bağlıdır.</p></section>
-<section class="card"><h2>💙 DOT / BÜNO Hakkında</h2><p class="small">DOT BÜNO İndirici v4.8 · Büno tarafından geliştirildi.</p><p class="small">Kendi içeriklerini veya indirme iznin olan içerikleri kaydet. Platformların erişim ve oturum kısıtlamaları geçerlidir.</p></section></div>
+<section class="card"><h2>💙 DOT / BÜNO Hakkında</h2><p class="small">DOT BÜNO İndirici v4.9.1 · Büno tarafından geliştirildi.</p><p class="small">Kendi içeriklerini veya indirme iznin olan içerikleri kaydet. Platformların erişim ve oturum kısıtlamaları geçerlidir.</p></section></div>
 <script>
 (function(){setTimeout(function(){const s=document.getElementById('bunoSplash');if(s){s.classList.add('hide');setTimeout(function(){s.remove()},600)}},1800)})();
 const el=id=>document.getElementById(id),val=id=>el(id).value.trim();let busy=false;
@@ -116,8 +118,10 @@ function setStoryPlatform(p){
   endStorySearch();storyPlatform=p;
   ['tiktok','instagram'].forEach(x=>el('storytab-'+x).classList.toggle('activeStory',x===p));
   el('igStoryExtras').classList.toggle('hidden',p!=='instagram');
+  el('storyHelperBtn').textContent=p==='tiktok'?'📖 SSSTik (uygulama içinde)':'📖 StorySaver (uygulama içinde)';
+  el('storyHelperDescription').textContent=p==='tiktok'?'TikTok: SSSTik uygulama içinde açılır. CAPTCHA varsa sen tamamlarsın.':'Instagram: StorySaver uygulama içinde açılır. CAPTCHA varsa sen tamamlarsın.';
   el('tiktokstorylist').replaceChildren();el('igstorylist').replaceChildren();
-  el('storySearchStatus').textContent=p==='tiktok'?'TikTok: Kullanıcı adıyla herkese açık hikâyeler aranır. Platform erişimi sınırlayabilir.':'Instagram: Kullanıcı adıyla arama giriş gerektirebilir. Hikâye bağlantısını aşağıdan da deneyebilirsin.';
+  el('storySearchStatus').textContent=p==='tiktok'?'TikTok: Girişsiz arama denenir. Başarısız olursa SSSTik seçeneğini kullanabilirsin.':'Instagram: Girişsiz arama denenir. Başarısız olursa StorySaver seçeneğini kullanabilirsin.';
 }
 function searchPlatformStories(){
   if(storySearchPending)return;
@@ -141,12 +145,17 @@ function searchPlatformStories(){
     else DOT.instagramStories(u);
   }catch(e){endStorySearch();el('storySearchStatus').textContent='❌ Arama başlatılamadı: '+e.message;}
 }
+function openStoryHelper(){
+  const u=val('storyuser').replace(/^@/,'');
+  if(!/^[a-zA-Z0-9._]{2,32}$/.test(u)){el('storySearchStatus').textContent='❌ Önce geçerli bir kullanıcı adı yaz.';return;}
+  try{DOT.openStoryHelper(storyPlatform,u);el('storySearchStatus').textContent='💙 @'+u+' kopyalandı. Uygulama içindeki alana yapıştırıp ara; CAPTCHA çıkarsa doğrula.';}
+  catch(e){el('storySearchStatus').textContent='❌ Web çözümleyici açılamadı: '+e.message;}
+}
 function renderTikTokStories(payload){endStorySearch();const out=el('tiktokstorylist');out.replaceChildren();let items;try{items=JSON.parse(payload)}catch(e){el('storySearchStatus').textContent=payload;return}if(!items.length){el('storySearchStatus').textContent='Erişilebilir aktif hikâye bulunamadı.';return}el('storySearchStatus').textContent=items.length+' hikâye bulundu.';items.forEach((item,i)=>{let row=document.createElement('div');row.className='storyResult';if(item.thumbnail&&/^https:\/\//.test(item.thumbnail)){let img=document.createElement('img');img.src=item.thumbnail;img.referrerPolicy='no-referrer';row.append(img)}let label=document.createElement('span');label.textContent=(item.type||'Hikâye')+' '+(i+1);row.append(label);let btn=document.createElement('button');btn.textContent='⬇️ İndir';btn.onclick=()=>{el('storySearchStatus').textContent='Hikâye indiriliyor…';DOT.tiktokStoryDownload(String(item.id))};row.append(btn);out.append(row)})}
 function tryPublicStory(){const url=val('storyurl');try{const u=new URL(url);if(!u.hostname.endsWith('instagram.com')||!u.pathname.startsWith('/stories/'))throw Error()}catch(e){el('igstatus').textContent='Geçerli bir Instagram hikâye bağlantısı gir.';return}el('url').value=url;detectPlatform();showPage('download');go()}
 
 function setTheme(t){document.body.className=t==='default'?'':t;localStorage.setItem('dotTheme',t)}let theme=localStorage.getItem('dotTheme')||'default';el('theme').value=theme;setTheme(theme);
 function renderHistory(){let items=[];try{items=JSON.parse(localStorage.getItem('dotHistory')||'[]')}catch(e){}el('history').replaceChildren();if(!items.length){el('history').textContent='Henüz indirme yok.';return}items.slice(0,30).forEach(x=>{let d=document.createElement('div');let b=document.createElement('div');b.className='pill';b.textContent=x.date;let t=document.createElement('div');t.textContent=x.names;d.append(b,t);el('history').append(d)})}renderHistory();
-function login(){if(!val('iguser')||!val('igpass')){el('igstatus').textContent='Kullanıcı adı ve şifre gerekli.';return}DOT.instagramLogin(val('iguser'),val('igpass'));el('igpass').value='';el('igstatus').textContent='Oturum deneniyor…'}
 function detectPlatform(){let u=val('url');let name='Bağlantı bekleniyor';try{let x=new URL(u);let h=x.hostname.toLowerCase();if(h==='instagram.com'||h.endsWith('.instagram.com'))name=x.pathname.includes('/stories/')?'📖 Instagram hikâyesi':x.pathname.includes('/reel/')?'🎞️ Instagram Reels':'📸 Instagram';else if(h==='youtube.com'||h.endsWith('.youtube.com')||h==='youtu.be'||h==='www.youtu.be')name=x.pathname.startsWith('/shorts/')?'🎬 YouTube Shorts':'▶ YouTube';else if(h==='tiktok.com'||h.endsWith('.tiktok.com'))name='🎵 TikTok';else if(h==='pinterest.com'||h.endsWith('.pinterest.com')||h==='pin.it'||h.endsWith('.pin.it'))name='📌 Pinterest';else if(h==='x.com'||h.endsWith('.x.com')||h==='twitter.com'||h.endsWith('.twitter.com'))name='𝕏 X';else if(h==='xiaohongshu.com'||h.endsWith('.xiaohongshu.com')||h==='xhslink.com'||h.endsWith('.xhslink.com')||h==='rednote.com'||h.endsWith('.rednote.com'))name='📕 RedNote / Xiaohongshu';else name='🌐 Diğer bağlantı'}catch(e){}el('platform').textContent=name;return name}
 function go(){let u=val('url');try{let x=new URL(u);if(!['http:','https:'].includes(x.protocol))throw Error()}catch(e){el('status').textContent='Geçerli bir bağlantı gir.';return}if(busy)return;busy=true;el('btn').disabled=true;el('status').textContent='Bağlantı işleniyor…';el('progressbox').classList.remove('hidden');el('fill').style.width='0%';DOT.start(u,val('mode'),val('gallery'))}
 window.onNative=function(event,value){if(event==='rednotePaste'){el('rednoteurl').value=value;return}if(event==='shared'){let m=(value||'').match(/https?:\/\/[^\s]+/);if(m){el('url').value=m[0];detectPlatform();el('status').textContent='Bağlantı yapıştırıldı, indirmeye hazır.'}return}if(event==='progress'){if(!busy)return;try{let p=JSON.parse(value);el('fill').style.width=Math.max(0,Math.min(100,p.percent))+'%';el('progress').textContent=p.text}catch(e){}return}if(event==='tiktokStories'){renderTikTokStories(value);return}if(event==='tiktokStoryDone'){el('storySearchStatus').textContent='✅ Hikâye indirildi: '+value;return}if(event==='tiktokStoryError'){endStorySearch();el('storySearchStatus').textContent='❌ '+value;return}if(event==='storyDone'){el('igstatus').textContent='✅ Hikâye indirildi: '+value;return}if(event==='ig'||event==='igError'){endStorySearch();el('igstatus').textContent=value;el('storySearchStatus').textContent=value;return}if(event==='stories'){endStorySearch();el('storySearchStatus').textContent='Instagram sonuçları:';let out=el('igstorylist');out.replaceChildren();let items=[];try{items=JSON.parse(value)}catch(e){out.textContent=value;return}items.forEach(item=>{let b=document.createElement('button');b.style='display:block;width:100%;margin:9px 0';b.textContent='⬇️ '+item.type+' · '+item.date;b.onclick=()=>{el('igstatus').textContent='Hikâye indiriliyor…';DOT.instagramStoryDownload(String(item.id))};out.append(b)});if(!items.length)out.textContent='Erişilebilir aktif hikâye bulunamadı.';return}if(event==='status'){el('status').textContent=value;return}busy=false;el('btn').disabled=false;if(event==='done'){el('fill').style.width='100%';el('status').textContent='✅ İndirme tamamlandı! '+value;let h=[];try{h=JSON.parse(localStorage.getItem('dotHistory')||'[]')}catch(e){}h.unshift({date:new Date().toLocaleString('tr-TR'),names:value});localStorage.setItem('dotHistory',JSON.stringify(h.slice(0,30)));renderHistory()}else{el('status').textContent='❌ '+value}}

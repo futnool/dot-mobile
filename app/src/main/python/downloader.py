@@ -41,7 +41,7 @@ def two_factor(code):
 def stories(username):
     loader = _ig()
     if not loader.context.is_logged_in:
-        raise RuntimeError("Hikayeler için önce Instagram hesabına giriş yap.")
+        raise RuntimeError("Instagram bu hikâyeleri oturum olmadan listelemeye izin vermiyor. Girişsiz web alternatifini deneyebilirsin.")
     profile = __import__("instaloader").Profile.from_username(loader.context, username.lstrip("@").strip())
     found = []
     _stories.clear()
@@ -101,7 +101,7 @@ def download(url, mode, gallery, directory):
             try:
                 return _download_story_link(url, job)
             except Exception as exc:
-                raise RuntimeError("Hikâye bağlantısı indirilemedi. Instagram erişim izni veya oturum gerektirebilir. Hikâyeler bölümünden giriş yapıp listelemeyi dene. Ayrıntı: " + str(exc)[:160]) from exc
+                raise RuntimeError("Hikâye bağlantısı indirilemedi. Instagram erişim izni veya oturum gerektirebilir. Girişsiz web alternatifini deneyebilirsin. Ayrıntı: " + str(exc)[:160]) from exc
         # Instagram photo and sidecar posts: yt-dlp alone often reports "No video formats".
         match = re.search(r"instagram\.com/(?:p|reel|reels)/([A-Za-z0-9_-]+)", url)
         if match and mode != "audio":
