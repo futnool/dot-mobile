@@ -1,0 +1,140 @@
+package com.dot.mobile
+
+import android.app.Activity
+import android.content.ContentValues
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+class MainActivity : Activity() {
+    private lateinit var web: WebView
+    private val worker = Executors.newSingleThreadExecutor()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        web = WebView(this)
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.webViewClient = WebViewClient()
+        web.addJavascriptInterface(Bridge(), "DOT")
+        setContentView(web)
+        web.loadUrl("file:///android_asset/index.html")
+    }
+
+    private fun notifyJs(event: String, payload: String) {
+        runOnUiThread {
+            web.evaluateJavascript("window.onNative(${JSONObject.quote(event)},${JSONObject.quote(payload)})", null)
+        }
+    }
+
+    private fun copyToDownloads(file: File): String {
+        val name = file.name.replace(Regex("[^a-zA-Z0-9._() -]"), "_")
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, when(file.extension.lowercase()) {
+                "mp4" -> "video/mp4"; "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"
+                "webm" -> "video/webm"; "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"; else -> "application/octet-stream"
+            })
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DOT")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("Android indirme kaydı oluşturulamadı")
+        try {
+            contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
+                ?: error("Dosya yazılamadı")
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+            return name
+        } catch (e: Exception) {
+            contentResolver.delete(uri, null, null)
+            throw e
+        }
+    }
+
+    inner class Bridge {
+        @JavascriptInterface fun instagramLogin(username: String, password: String) {
+            worker.execute {
+                try {
+                    if (!Python.isStarted()) Python.start(AndroidPlatform(this@MainActivity))
+                    val py = Python.getInstance().getModule("downloader")
+                    notifyJs("ig", py.callAttr("login", username, password).toString())
+                } catch (e: Exception) { notifyJs("igError", (e.message ?: e.toString()).take(500)) }
+            }
+        }
+        @JavascriptInterface fun instagramTwoFactor(code: String) {
+            worker.execute {
+                try {
+                    val py = Python.getInstance().getModule("downloader")
+                    notifyJs("ig", py.callAttr("two_factor", code).toString())
+                } catch (e: Exception) { notifyJs("igError", (e.message ?: e.toString()).take(500)) }
+            }
+        }
+        @JavascriptInterface fun instagramStories(username: String) {
+            worker.execute {
+                try {
+                    if (!Python.isStarted()) Python.start(AndroidPlatform(this@MainActivity))
+                    val py = Python.getInstance().getModule("downloader")
+                    notifyJs("stories", py.callAttr("stories", username).toString())
+                } catch (e: Exception) { notifyJs("igError", (e.message ?: e.toString()).take(500)) }
+            }
+        }
+        @JavascriptInterface fun instagramStoryDownload(id: String) {
+            worker.execute {
+                try {
+                    val py = Python.getInstance().getModule("downloader")
+                    val folder = File(cacheDir, "dot_downloads").apply { mkdirs() }
+                    val paths = py.callAttr("download_story", id, folder.absolutePath).asList()
+                    val names = paths.map { path ->
+                        val file = File(path.toString())
+                        val name = copyToDownloads(file)
+                        file.delete()
+                        name
+                    }
+                    notifyJs("done", names.joinToString("\\n"))
+                } catch (e: Exception) { notifyJs("igError", (e.message ?: e.toString()).take(500)) }
+            }
+        }
+        @JavascriptInterface fun start(url: String, mode: String, gallery: String) {
+            worker.execute {
+                try {
+                    val parsed = android.net.Uri.parse(url.trim())
+                    if (parsed.scheme !in listOf("https", "http") || parsed.host.isNullOrBlank()) {
+                        error("Geçerli bir internet bağlantısı gir")
+                    }
+                    notifyJs("status", "Bağlantı analiz ediliyor ve indiriliyor…")
+                    if (!Python.isStarted()) Python.start(AndroidPlatform(this@MainActivity))
+                    val py = Python.getInstance().getModule("downloader")
+                    val folder = File(cacheDir, "dot_downloads").apply { mkdirs() }
+                    val output = py.callAttr("download", url.trim(), mode, gallery, folder.absolutePath)
+                    val paths = output.asList().map { it.toString() }
+                    if (paths.isEmpty()) error("İndirilebilir dosya bulunamadı")
+                    val names = paths.map { path ->
+                        val file = File(path)
+                        val saved = copyToDownloads(file)
+                        file.delete()
+                        saved
+                    }
+                    notifyJs("done", names.joinToString("\n"))
+                } catch (e: Exception) {
+                    notifyJs("error", (e.message ?: e.toString()).take(500))
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        worker.shutdown()
+        super.onDestroy()
+    }
+}
