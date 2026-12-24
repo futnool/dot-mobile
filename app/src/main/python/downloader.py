@@ -4,6 +4,20 @@ import yt_dlp
 
 _loader = None
 _stories = {}
+_progress = {"percent": 0, "text": "Hazır"}
+
+def progress():
+    return json.dumps(_progress, ensure_ascii=False)
+
+def _hook(d):
+    if d.get("status") == "downloading":
+        total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+        done = d.get("downloaded_bytes") or 0
+        pct = round(done * 100 / total) if total else 0
+        speed = d.get("speed") or 0
+        _progress.update(percent=min(pct, 99), text="İndiriliyor · %s%% · %.1f MB/sn" % (pct, speed / 1048576))
+    elif d.get("status") == "finished":
+        _progress.update(percent=99, text="Dosya hazırlanıyor…")
 
 def _ig():
     global _loader
@@ -54,16 +68,30 @@ def _fetch(url, directory, name):
     session = _ig().context._session
     with session.get(url, timeout=45, stream=True) as response:
         response.raise_for_status()
+        total = int(response.headers.get("content-length", 0))
+        received = 0
         with open(target, "wb") as out:
             for block in response.iter_content(chunk_size=131072):
                 if block:
                     out.write(block)
+                    received += len(block)
+                    if total:
+                        _progress.update(percent=min(99, int(received * 100 / total)), text="İndiriliyor · %d%%" % (received * 100 // total))
     return target
 
 def download(url, mode, gallery, directory):
+    _progress.update(percent=0, text="İçerik analiz ediliyor…")
     job = os.path.join(directory, uuid.uuid4().hex)
     os.makedirs(job, exist_ok=True)
     try:
+        # Direct Instagram story links: yt-dlp may support some public/authorized stories.
+        # If access requires login, users can use the story list with their own account.
+        story_match = re.search(r"instagram\.com/stories/([^/?#]+)/([0-9]+)", url)
+        if story_match and mode != "audio":
+            try:
+                return _download_story_link(url, job)
+            except Exception as exc:
+                raise RuntimeError("Hikâye bağlantısı indirilemedi. Instagram erişim izni veya oturum gerektirebilir. Hikâyeler bölümünden giriş yapıp listelemeyi dene. Ayrıntı: " + str(exc)[:160]) from exc
         # Instagram photo and sidecar posts: yt-dlp alone often reports "No video formats".
         match = re.search(r"instagram\.com/(?:p|reel|reels)/([A-Za-z0-9_-]+)", url)
         if match and mode != "audio":
@@ -88,7 +116,8 @@ def download(url, mode, gallery, directory):
         opts = {"format": fmt, "outtmpl": os.path.join(job, "%(playlist_index|0)s_%(title).80s_%(id)s.%(ext)s"),
                 "noplaylist": False, "ignoreerrors": False, "quiet": True,
                 "no_warnings": True, "restrictfilenames": True, "retries": 3,
-                "fragment_retries": 3, "socket_timeout": 30}
+                "fragment_retries": 3, "socket_timeout": 30,
+                "progress_hooks": [_hook]}
         if gallery == "first":
             opts["playlist_items"] = "1"
         with yt_dlp.YoutubeDL(opts) as dl:
@@ -96,7 +125,21 @@ def download(url, mode, gallery, directory):
         files = [x for x in glob.glob(os.path.join(job, "**"), recursive=True) if os.path.isfile(x)]
         if not files:
             raise RuntimeError("İçerik bulunamadı; oturum veya erişim kısıtlaması olabilir.")
+        _progress.update(percent=100, text="İndirme tamamlandı")
         return sorted(files)
     except Exception:
         shutil.rmtree(job, ignore_errors=True)
         raise
+
+
+def _download_story_link(url, job):
+    opts = {"format": "best[ext=mp4]/best", "outtmpl": os.path.join(job, "story_%(id)s.%(ext)s"),
+            "quiet": True, "no_warnings": True, "noplaylist": True, "retries": 3,
+            "socket_timeout": 30, "progress_hooks": [_hook]}
+    with yt_dlp.YoutubeDL(opts) as dl:
+        dl.download([url])
+    files = [f for f in glob.glob(os.path.join(job, "*")) if os.path.isfile(f)]
+    if not files:
+        raise RuntimeError("İndirilebilir hikâye bulunamadı")
+    _progress.update(percent=100, text="Hikâye indirildi")
+    return sorted(files)

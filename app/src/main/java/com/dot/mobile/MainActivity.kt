@@ -1,6 +1,10 @@
 package com.dot.mobile
 
 import android.app.Activity
+import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.ContentValues
 import android.os.Bundle
 import android.os.Environment
@@ -13,10 +17,12 @@ import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private val worker = Executors.newSingleThreadExecutor()
+    private val ticker = Executors.newSingleThreadScheduledExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,6 +33,27 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "DOT")
         setContentView(web)
         web.loadUrl("file:///android_asset/index.html")
+        ticker.scheduleAtFixedRate({
+            try {
+                if (Python.isStarted()) {
+                    val status = Python.getInstance().getModule("downloader").callAttr("progress").toString()
+                    notifyJs("progress", status)
+                }
+            } catch (_: Exception) { }
+        }, 1, 1, TimeUnit.SECONDS)
+        handleSharedText(intent)
+    }
+
+    private fun handleSharedText(incoming: Intent?) {
+        if (incoming?.action == Intent.ACTION_SEND && incoming.type == "text/plain") {
+            val shared = incoming.getStringExtra(Intent.EXTRA_TEXT) ?: return
+            web.postDelayed({ notifyJs("shared", shared) }, 600)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleSharedText(intent)
     }
 
     private fun notifyJs(event: String, payload: String) {
@@ -63,6 +90,22 @@ class MainActivity : Activity() {
     }
 
     inner class Bridge {
+        @JavascriptInterface fun pasteClipboard() {
+            runOnUiThread {
+                val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val text = clip.primaryClip?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString() ?: ""
+                notifyJs("shared", text)
+            }
+        }
+        @JavascriptInterface fun openDownloads() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent("android.intent.action.VIEW_DOWNLOADS"))
+                } catch (_: Exception) {
+                    notifyJs("error", "İndirilenler uygulaması açılamadı. Dosyalar > İndirilenler > DOT klasörüne bak.")
+                }
+            }
+        }
         @JavascriptInterface fun instagramLogin(username: String, password: String) {
             worker.execute {
                 try {
@@ -101,7 +144,7 @@ class MainActivity : Activity() {
                         file.delete()
                         name
                     }
-                    notifyJs("done", names.joinToString("\\n"))
+                    notifyJs("storyDone", names.joinToString("\n"))
                 } catch (e: Exception) { notifyJs("igError", (e.message ?: e.toString()).take(500)) }
             }
         }
@@ -134,6 +177,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        ticker.shutdownNow()
         worker.shutdown()
         super.onDestroy()
     }
