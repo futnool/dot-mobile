@@ -170,65 +170,90 @@ def _download_story_link(url, job):
     return sorted(files)
 
 
-# TikTok hikâye keşfi: yt-dlp'nin herkese açık erişim sağlayabildiği
-# profillerde çalışır. Her hesapta erişim garanti edilmez.
+# TikTok stories: native gallery-dl extractor, no external website or login UI.
+# The service can still block anonymous requests (403 / challenge / geo limits).
 _tiktok_story_cache = {}
 
 
-def tiktok_stories(username):
-    import re
+def _tiktok_story_username(username):
     username = username.strip().lstrip("@")
     if not re.fullmatch(r"[A-Za-z0-9._]{2,32}", username):
         raise ValueError("Geçerli bir TikTok kullanıcı adı gir.")
+    return username
 
-    # Hikâye uç noktası, TikTok'un erişim kısıtlarına tabidir.
-    url = "https://www.tiktok.com/@" + username + "/story"
-    opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "skip_download": True,
-        "extract_flat": False,
-        "noplaylist": False,
-        "socket_timeout": 12,
-        "retries": 1,
-        "extractor_retries": 1,
-        "fragment_retries": 1,
-        "playlistend": 20,
-    }
+
+def tiktok_stories(username):
+    from gallery_dl import extractor
+    from gallery_dl.extractor.common import Message
+
+    username = _tiktok_story_username(username)
+    url = "https://www.tiktok.com/@" + username + "/stories"
+    _tiktok_story_cache.clear()
     try:
-        with yt_dlp.YoutubeDL(opts) as dl:
-            info = dl.extract_info(url, download=False)
+        source = extractor.find(url)
+        if source is None:
+            raise RuntimeError("gallery-dl bu TikTok hikâye adresini tanımıyor.")
+        results = []
+        for message in source:
+            if len(results) >= 30:
+                break
+            if not message or message[0] != Message.Url:
+                continue
+            media_url = message[1]
+            metadata = message[2] if len(message) > 2 and isinstance(message[2], dict) else {}
+            if not isinstance(media_url, str) or not media_url.startswith("https://"):
+                continue
+            # Story photo slides may produce several URLs. Cache each independently.
+            key = str(len(results) + 1)
+            extension = str(metadata.get("extension") or "").lower().lstrip(".")
+            if not extension:
+                extension = os.path.splitext(urlparse(media_url).path)[1].lower().lstrip(".")
+            is_video = extension in ("mp4", "webm", "mov", "m3u8") or bool(metadata.get("duration"))
+            thumb = metadata.get("thumbnail") or metadata.get("cover") or ""
+            if not isinstance(thumb, str) or not thumb.startswith("https://"):
+                thumb = ""
+            _tiktok_story_cache[key] = {"url": media_url, "ext": extension, "video": is_video}
+            results.append({"id": key, "type": "Video" if is_video else "Fotoğraf", "thumbnail": thumb})
+        return json.dumps(results, ensure_ascii=False)
     except Exception as exc:
         raise RuntimeError(
-            "TikTok bu hesabın hikâyelerini girişsiz listelemeye izin vermedi "
-            "veya indirme motoru bu bağlantıyı desteklemiyor. "
-            "Ayrıntı: " + str(exc)[:180]
+            "TikTok hikâyelerine doğrudan erişilemedi. Hesapta aktif herkese açık hikâye "
+            "olmayabilir veya TikTok erişimi engelliyor. Ayrıntı: " + str(exc)[:200]
         ) from exc
-
-    if not info:
-        return json.dumps([], ensure_ascii=False)
-
-    entries = info.get("entries") or [info]
-    result = []
-    _tiktok_story_cache.clear()
-    for item in entries:
-        if not item:
-            continue
-        item_url = item.get("webpage_url") or item.get("url")
-        if not item_url or not item_url.startswith(("https://", "http://")):
-            continue
-        key = str(len(result) + 1)
-        _tiktok_story_cache[key] = item_url
-        result.append({
-            "id": key,
-            "type": "Video" if item.get("vcodec") != "none" else "Fotoğraf",
-            "thumbnail": item.get("thumbnail") or "",
-        })
-    return json.dumps(result, ensure_ascii=False)
 
 
 def download_tiktok_story(story_id, directory):
-    url = _tiktok_story_cache.get(str(story_id))
-    if not url:
+    import requests
+    entry = _tiktok_story_cache.get(str(story_id))
+    if not entry:
         raise RuntimeError("Hikâye bulunamadı. Önce hikâyeleri yeniden ara.")
-    return download(url, "video", "all", directory)
+    url = entry["url"]
+    if urlparse(url).scheme != "https":
+        raise RuntimeError("Güvenli olmayan medya bağlantısı reddedildi.")
+    ext = entry["ext"] if entry["ext"] in ("jpg", "jpeg", "png", "webp", "mp4", "webm", "mov") else ("mp4" if entry["video"] else "jpg")
+    folder = os.path.join(directory, uuid.uuid4().hex)
+    os.makedirs(folder, exist_ok=True)
+    target = os.path.join(folder, "tiktok_story_" + str(story_id) + "." + ext)
+    try:
+        with requests.get(url, stream=True, timeout=(12, 50), headers={"User-Agent": "Mozilla/5.0"}) as response:
+            response.raise_for_status()
+            content_type = response.headers.get("Content-Type", "").lower()
+            if "text/html" in content_type or "application/json" in content_type:
+                raise RuntimeError("TikTok medya yerine erişim engeli döndürdü.")
+            total = int(response.headers.get("Content-Length") or 0)
+            received = 0
+            with open(target, "wb") as out:
+                for chunk in response.iter_content(chunk_size=131072):
+                    if chunk:
+                        out.write(chunk)
+                        received += len(chunk)
+                        _progress.update(percent=min(99, round(received * 100 / total)) if total else 0,
+                                         text="TikTok hikâyesi indiriliyor…")
+        if os.path.getsize(target) == 0:
+            raise RuntimeError("Boş dosya döndü.")
+        _progress.update(percent=100, text="Hikâye indirildi.")
+        return [target]
+    except Exception:
+        if os.path.exists(target):
+            os.remove(target)
+        raise

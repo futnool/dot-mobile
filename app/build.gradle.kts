@@ -15,14 +15,14 @@ android {
         applicationId = "com.dot.mobile"
         minSdk = 29
         targetSdk = 35
-        versionCode = 491
-        versionName = "4.9.1"
+        versionCode = 492
+        versionName = "4.9.2"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 }
 chaquopy {
     defaultConfig {
         version = "3.11"
-        pip { install("yt-dlp>=2025.1.0"); install("certifi"); install("instaloader>=4.14"); install("requests") }
+        pip { install("yt-dlp>=2025.1.0"); install("certifi"); install("instaloader>=4.14"); install("requests"); install("gallery-dl>=1.31.0") }
     }
 }
