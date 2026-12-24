@@ -173,6 +173,8 @@ def _download_story_link(url, job):
 # TikTok stories: native gallery-dl extractor, no external website or login UI.
 # The service can still block anonymous requests (403 / challenge / geo limits).
 _tiktok_story_cache = {}
+_tiktok_story_source = None
+_tiktok_story_username_cache = None
 
 
 def _tiktok_story_username(username):
@@ -188,11 +190,16 @@ def tiktok_stories(username):
 
     username = _tiktok_story_username(username)
     url = "https://www.tiktok.com/@" + username + "/stories"
+    global _tiktok_story_source, _tiktok_story_username_cache
     _tiktok_story_cache.clear()
+    _tiktok_story_source = None
+    _tiktok_story_username_cache = None
     try:
         source = extractor.find(url)
         if source is None:
             raise RuntimeError("gallery-dl bu TikTok hikâye adresini tanımıyor.")
+        _tiktok_story_source = source
+        _tiktok_story_username_cache = username
         results = []
         for message in source:
             if len(results) >= 30:
@@ -212,7 +219,7 @@ def tiktok_stories(username):
             thumb = metadata.get("thumbnail") or metadata.get("cover") or ""
             if not isinstance(thumb, str) or not thumb.startswith("https://"):
                 thumb = ""
-            _tiktok_story_cache[key] = {"url": media_url, "ext": extension, "video": is_video}
+            _tiktok_story_cache[key] = {"url": media_url, "ext": extension, "video": is_video, "username": username}
             results.append({"id": key, "type": "Video" if is_video else "Fotoğraf", "thumbnail": thumb})
         return json.dumps(results, ensure_ascii=False)
     except Exception as exc:
@@ -222,38 +229,93 @@ def tiktok_stories(username):
         ) from exc
 
 
+def _refresh_tiktok_story_url(entry, story_id):
+    """Re-extract short-lived TikTok media URLs on a 403 response."""
+    from gallery_dl import extractor
+    from gallery_dl.extractor.common import Message
+
+    username = entry["username"]
+    source = extractor.find("https://www.tiktok.com/@" + username + "/stories")
+    if source is None:
+        raise RuntimeError("TikTok hikâye çözümleyicisi bulunamadı.")
+    index = 0
+    for message in source:
+        if message and message[0] == Message.Url and isinstance(message[1], str) and message[1].startswith("https://"):
+            index += 1
+            if index == int(story_id):
+                return source, message[1]
+    raise RuntimeError("Hikâye artık erişilebilir değil; yeniden arat.")
+
+
+def _story_response(source, url):
+    """Use gallery-dl's extractor session, headers and cookies for media requests."""
+    # The extractor owns its HTTP session. A separate requests.get() loses
+    # TikTok-specific request headers/cookies and can cause a CDN 403.
+    return source.request(url, stream=True, timeout=50)
+
+
 def download_tiktok_story(story_id, directory):
     import requests
+
     entry = _tiktok_story_cache.get(str(story_id))
     if not entry:
         raise RuntimeError("Hikâye bulunamadı. Önce hikâyeleri yeniden ara.")
+
     url = entry["url"]
     if urlparse(url).scheme != "https":
         raise RuntimeError("Güvenli olmayan medya bağlantısı reddedildi.")
+
     ext = entry["ext"] if entry["ext"] in ("jpg", "jpeg", "png", "webp", "mp4", "webm", "mov") else ("mp4" if entry["video"] else "jpg")
     folder = os.path.join(directory, uuid.uuid4().hex)
     os.makedirs(folder, exist_ok=True)
     target = os.path.join(folder, "tiktok_story_" + str(story_id) + "." + ext)
+
+    source = _tiktok_story_source
+    if source is None:
+        raise RuntimeError("Hikâye oturumu bulunamadı; yeniden ara.")
+
+    succeeded = False
     try:
-        with requests.get(url, stream=True, timeout=(12, 50), headers={"User-Agent": "Mozilla/5.0"}) as response:
-            response.raise_for_status()
-            content_type = response.headers.get("Content-Type", "").lower()
-            if "text/html" in content_type or "application/json" in content_type:
-                raise RuntimeError("TikTok medya yerine erişim engeli döndürdü.")
-            total = int(response.headers.get("Content-Length") or 0)
-            received = 0
-            with open(target, "wb") as out:
-                for chunk in response.iter_content(chunk_size=131072):
-                    if chunk:
-                        out.write(chunk)
-                        received += len(chunk)
-                        _progress.update(percent=min(99, round(received * 100 / total)) if total else 0,
-                                         text="TikTok hikâyesi indiriliyor…")
-        if os.path.getsize(target) == 0:
-            raise RuntimeError("Boş dosya döndü.")
-        _progress.update(percent=100, text="Hikâye indirildi.")
-        return [target]
-    except Exception:
-        if os.path.exists(target):
+        # First use the original extractor session. If the CDN URL expired,
+        # re-extract the story and retry once with a fresh URL and session.
+        for attempt in range(2):
+            try:
+                with _story_response(source, url) as response:
+                    response.raise_for_status()
+                    content_type = response.headers.get("Content-Type", "").lower()
+                    if "text/html" in content_type or "application/json" in content_type:
+                        raise RuntimeError("TikTok video yerine erişim engeli döndürdü.")
+                    total = int(response.headers.get("Content-Length") or 0)
+                    received = 0
+                    with open(target, "wb") as out:
+                        for chunk in response.iter_content(chunk_size=131072):
+                            if chunk:
+                                out.write(chunk)
+                                received += len(chunk)
+                                _progress.update(
+                                    percent=min(99, round(received * 100 / total)) if total else 0,
+                                    text="TikTok hikâyesi indiriliyor…"
+                                )
+                if os.path.getsize(target) == 0:
+                    raise RuntimeError("TikTok boş medya dosyası döndürdü.")
+                _progress.update(percent=100, text="Hikâye indirildi.")
+                succeeded = True
+                return [target]
+            except requests.exceptions.HTTPError as exc:
+                status = exc.response.status_code if exc.response is not None else None
+                if status not in (403, 401) or attempt:
+                    if status in (403, 401):
+                        raise RuntimeError(
+                            "TikTok video erişimini reddetti (HTTP " + str(status) +
+                            "). Oturum ve bağlantı yenilendi ancak erişim sağlanamadı."
+                        ) from exc
+                    raise
+                _progress.update(percent=0, text="Bağlantı yenileniyor…")
+                source, url = _refresh_tiktok_story_url(entry, story_id)
+                entry["url"] = url
+                # Never forward a refreshed URL to an unrelated host.
+                if urlparse(url).scheme != "https":
+                    raise RuntimeError("Yenilenen bağlantı güvenli değil.")
+    finally:
+        if not succeeded and os.path.exists(target):
             os.remove(target)
-        raise
