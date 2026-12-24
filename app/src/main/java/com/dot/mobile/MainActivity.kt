@@ -133,6 +133,36 @@ class MainActivity : Activity() {
                 }
             }
         }
+        @JavascriptInterface fun tiktokStories(username: String) {
+            worker.execute {
+                try {
+                    if (!Python.isStarted()) Python.start(AndroidPlatform(this@MainActivity))
+                    val py = Python.getInstance().getModule("downloader")
+                    notifyJs("tiktokStories", py.callAttr("tiktok_stories", username).toString())
+                } catch (e: Exception) {
+                    notifyJs("tiktokStoryError", (e.message ?: e.toString()).take(500))
+                }
+            }
+        }
+        @JavascriptInterface fun tiktokStoryDownload(id: String) {
+            worker.execute {
+                try {
+                    if (!Python.isStarted()) Python.start(AndroidPlatform(this@MainActivity))
+                    val py = Python.getInstance().getModule("downloader")
+                    val folder = File(cacheDir, "dot_downloads").apply { mkdirs() }
+                    val paths = py.callAttr("download_tiktok_story", id, folder.absolutePath).asList()
+                    val names = paths.map { path ->
+                        val file = File(path.toString())
+                        val name = copyToDownloads(file)
+                        file.delete()
+                        name
+                    }
+                    notifyJs("tiktokStoryDone", names.joinToString("\n"))
+                } catch (e: Exception) {
+                    notifyJs("tiktokStoryError", (e.message ?: e.toString()).take(500))
+                }
+            }
+        }
         @JavascriptInterface fun instagramLogin(username: String, password: String) {
             worker.execute {
                 try {

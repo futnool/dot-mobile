@@ -88,6 +88,7 @@ def download(url, mode, gallery, directory):
         parsed = urlparse(url.strip())
         host = (parsed.hostname or "").lower()
         is_rednote = host in ("xiaohongshu.com", "xhslink.com", "rednote.com") or host.endswith((".xiaohongshu.com", ".xhslink.com", ".rednote.com"))
+        is_pinterest = host in ("pinterest.com", "pin.it") or host.endswith((".pinterest.com", ".pin.it"))
         if is_rednote and parsed.path.lower().startswith("/login"):
             raise RuntimeError("RedNote bağlantısı giriş sayfasına yönlendirilmiş. Bu adres gönderinin gerçek fotoğraf/video adresi değil. RedNote içinden gönderinin Paylaş > Bağlantıyı kopyala seçeneğiyle aldığın orijinal bağlantıyı dene. Giriş isteyen içerik girişsiz indirilemeyebilir.")
         # RedNote public notes and short share links are attempted through yt-dlp.
@@ -128,6 +129,8 @@ def download(url, mode, gallery, directory):
                 "progress_hooks": [_hook]}
         if gallery == "first":
             opts["playlist_items"] = "1"
+        if is_pinterest:
+            opts["http_headers"] = {"Referer": "https://www.pinterest.com/", "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"}
         if is_rednote:
             opts["http_headers"] = {"Referer": "https://www.xiaohongshu.com/", "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"}
         try:
@@ -139,6 +142,8 @@ def download(url, mode, gallery, directory):
                         raise RuntimeError('RedNote giriş sayfasına yönlendirdi. Paylaş menüsünden doğrudan gönderi bağlantısını kopyala; giriş zorunluysa bu içerik indirilemez.')
                 dl.download([url])
         except Exception as exc:
+            if is_pinterest:
+                raise RuntimeError("Pinterest bağlantısı indirilemedi. Bazı pin fotoğrafları ve videoları yt-dlp tarafından desteklenmeyebilir. Ayrıntı: " + str(exc)[:180]) from exc
             if is_rednote:
                 raise RuntimeError("RedNote içeriği indirilemedi. Gönderi herkese açık olmayabilir, giriş gerektirebilir veya bu bağlantı mevcut indirme motorunda desteklenmiyor. Ayrıntı: " + str(exc)[:180]) from exc
             raise
@@ -163,3 +168,67 @@ def _download_story_link(url, job):
         raise RuntimeError("İndirilebilir hikâye bulunamadı")
     _progress.update(percent=100, text="Hikâye indirildi")
     return sorted(files)
+
+
+# TikTok hikâye keşfi: yt-dlp'nin herkese açık erişim sağlayabildiği
+# profillerde çalışır. Her hesapta erişim garanti edilmez.
+_tiktok_story_cache = {}
+
+
+def tiktok_stories(username):
+    import re
+    username = username.strip().lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9._]{2,32}", username):
+        raise ValueError("Geçerli bir TikTok kullanıcı adı gir.")
+
+    # Hikâye uç noktası, TikTok'un erişim kısıtlarına tabidir.
+    url = "https://www.tiktok.com/@" + username + "/story"
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": False,
+        "noplaylist": False,
+        "socket_timeout": 12,
+        "retries": 1,
+        "extractor_retries": 1,
+        "fragment_retries": 1,
+        "playlistend": 20,
+    }
+    try:
+        with yt_dlp.YoutubeDL(opts) as dl:
+            info = dl.extract_info(url, download=False)
+    except Exception as exc:
+        raise RuntimeError(
+            "TikTok bu hesabın hikâyelerini girişsiz listelemeye izin vermedi "
+            "veya indirme motoru bu bağlantıyı desteklemiyor. "
+            "Ayrıntı: " + str(exc)[:180]
+        ) from exc
+
+    if not info:
+        return json.dumps([], ensure_ascii=False)
+
+    entries = info.get("entries") or [info]
+    result = []
+    _tiktok_story_cache.clear()
+    for item in entries:
+        if not item:
+            continue
+        item_url = item.get("webpage_url") or item.get("url")
+        if not item_url or not item_url.startswith(("https://", "http://")):
+            continue
+        key = str(len(result) + 1)
+        _tiktok_story_cache[key] = item_url
+        result.append({
+            "id": key,
+            "type": "Video" if item.get("vcodec") != "none" else "Fotoğraf",
+            "thumbnail": item.get("thumbnail") or "",
+        })
+    return json.dumps(result, ensure_ascii=False)
+
+
+def download_tiktok_story(story_id, directory):
+    url = _tiktok_story_cache.get(str(story_id))
+    if not url:
+        raise RuntimeError("Hikâye bulunamadı. Önce hikâyeleri yeniden ara.")
+    return download(url, "video", "all", directory)
