@@ -11,7 +11,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,Arial;p
 header{padding:20px 3px 12px}.eyebrow{letter-spacing:2px;color:#b89aca;font-size:11px}
 h1{font-size:37px;letter-spacing:-1.4px;margin:8px 0 4px}
 h1 span{background:linear-gradient(100deg,#bd5cf5,#f255a8);color:transparent;background-clip:text;-webkit-background-clip:text}
-.sub{color:var(--muted);line-height:1.55}nav{display:flex;gap:7px;flex-wrap:wrap;margin:24px 0}
+.sub{color:var(--muted);line-height:1.55}nav{display:flex;gap:7px;flex-wrap:wrap;margin:24px 0}.tab{flex:1;min-width:80px;background:#2b203d;border:1px solid #493357;border-radius:14px;padding:12px 7px;font-size:12px}.tab.active{background:linear-gradient(110deg,#7829db,#b52c8b);border-color:#c476ef}.page{display:none}.page.active{display:block}
 .chip{background:#2b203d;border:1px solid #493357;border-radius:30px;padding:9px 12px;font-size:12px}
 .card{background:linear-gradient(145deg,#21162f,#171120);border:1px solid var(--line);border-radius:23px;padding:20px;margin:16px 0;box-shadow:0 8px 28px #0003}
 h2{font-size:19px;margin:0 0 18px}label{display:block;color:#cdbbd9;font-size:13px;margin:16px 0 8px}
@@ -43,7 +43,14 @@ body.blue{--accent:#58b7ff;--line:#274c68}body.amoled{--bg:#000;--card:#090909;-
   <div class="sub">Video, fotoğraf ve hikâye indirme merkezi</div>
   <div class="signature">💜 Büno tarafından geliştirildi</div>
 </header>
-<nav><span class="chip">📸 Instagram</span><span class="chip">🎵 TikTok</span><span class="chip">▶ YouTube</span><span class="chip">🎬 Shorts</span><span class="chip">📖 Hikâye</span><span class="chip">𝕏 X</span><span class="chip">📕 RedNote</span></nav>
+<nav aria-label="Uygulama bölümleri">
+<button class="tab active" data-page="download" onclick="showPage('download')">⬇️ İndir</button>
+<button class="tab" data-page="rednote" onclick="showPage('rednote')">📕 RedNote</button>
+<button class="tab" data-page="stories" onclick="showPage('stories')">📖 Hikâyeler</button>
+<button class="tab" data-page="history" onclick="showPage('history')">🕓 Geçmiş</button>
+<button class="tab" data-page="settings" onclick="showPage('settings')">⚙️ Ayarlar</button>
+</nav>
+<div class="page active" id="page-download">
 <section class="card">
 <h2>🔗 Bağlantıdan indir</h2>
 <label>Gönderi, hikâye, Shorts veya video bağlantısı</label>
@@ -56,9 +63,17 @@ body.blue{--accent:#58b7ff;--line:#274c68}body.amoled{--bg:#000;--card:#090909;-
 <div id="progressbox" class="hidden"><div class="bar"><div id="fill" class="fill"></div></div><div id="progress" class="small"></div></div>
 <div id="status" class="status small">Dosyalar: İndirilenler / DOT</div>
 </section>
-<section class="card">
-<h2>📸 Instagram hikâyeleri</h2>
-<p class="small">Herkese açık hesapların hikâyelerine bile Instagram girişsiz erişimi engelleyebilir. Bu bölüm mevcut oturumlu hikâye listesini kullanır. Şifre kalıcı saklanmaz.</p>
+</div><div class="page" id="page-rednote"><section class="card">
+<h2>📕 RedNote Fotoğraf / Video</h2>
+<p class="small">RedNote bağlantını yapıştır. Önce DOT'un yerel indirme motorunu deneyebilirsin. Giriş sayfasına yönlendirilirse çalışan web çözümleyicisini aç.</p>
+<label>RedNote bağlantısı</label>
+<div class="urlrow"><input id="rednoteurl" type="url" placeholder="https://r.rednote.com/o/..."/><button onclick="pasteRednote()">📋 Yapıştır</button></div>
+<div class="actions" style="margin-top:12px"><button class="primary" onclick="downloadRednote()">⬇️ DOT ile dene</button><button onclick="openRednoteHelper()">🌐 Web çözümleyici</button></div>
+<div id="rednotestatus" class="status small">Web çözümleyici bağlantıyı kopyalayıp tarayıcıda KuKuTool'u açar. Sitede Yapıştır → Start Parse seç.</div>
+<p class="small">Not: Web çözümleyici bağımsız üçüncü taraf hizmettir; bağlantıyı orada sen işlersin. DOT bu hizmetin özel API'sini kullanmaz.</p>
+</section></div><div class="page" id="page-stories"><section class="card">
+<h2>📖 Hikâye İndirici</h2>
+<p class="small">Herkese açık hikâye bağlantısını ana indirme bölümünden girişsiz deneyebilirsin. Kullanıcı adına göre tüm aktif hikâyeleri listelemek için Instagram erişim izni ve oturum gerekebilir. Giriş bilgilerini uygulama geçmişine kaydetmiyoruz.</p><label>Herkese açık hikâye bağlantısı</label><div class="urlrow"><input id="storyurl" placeholder="https://www.instagram.com/stories/..."><button onclick="tryPublicStory()">⬇️ Dene</button></div><p class="small">Bu özellik erişimi garanti etmez; Instagram girişsiz hikâyeleri engelleyebilir.</p>
 <label>Kendi Instagram kullanıcı adın</label><input id="iguser" autocomplete="username" placeholder="kullaniciadi">
 <label>Şifre</label><input id="igpass" type="password" autocomplete="current-password" placeholder="••••••••">
 <button class="primary" onclick="login()">🔐 Oturum aç</button>
@@ -66,18 +81,25 @@ body.blue{--accent:#58b7ff;--line:#274c68}body.amoled{--bg:#000;--card:#090909;-
 <label>Hikâyeleri listelenecek hesap</label><input id="storyuser" placeholder="kullaniciadi"><button class="primary" onclick="DOT.instagramStories(val('storyuser'))">📖 Hikâyeleri listele</button>
 <div id="igstatus" class="status small"></div><div id="storylist"></div>
 </section>
-<section class="card"><h2>🕓 İndirme geçmişi</h2><div id="history" class="small"></div><button style="margin-top:12px" onclick="if(confirm('Geçmiş temizlensin mi?')){localStorage.removeItem('dotHistory');renderHistory()}">Geçmişi temizle</button></section>
-<section class="card"><h2>⚙️ Görünüm</h2><label>Tema</label><select id="theme" onchange="setTheme(this.value)"><option value="default">💜 Mor</option><option value="blue">💙 Mavi</option><option value="amoled">🖤 AMOLED siyah</option></select><p class="small">Ses modu MP3'e dönüştürmez; özgün ses formatını kaydeder. RedNote fotoğraf/video bağlantıları denenir; çoklu görseller ve kısa bağlantılar platformun erişimine bağlıdır.</p></section>
-<section class="card"><h2>💙 DOT / BÜNO Hakkında</h2><p class="small">DOT BÜNO İndirici · Büno tarafından geliştirildi.</p><p class="small">Kendi içeriklerini veya indirme iznin olan içerikleri kaydet. Platformların erişim ve oturum kısıtlamaları geçerlidir.</p></section>
+</div><div class="page" id="page-history"><section class="card"><h2>🕓 İndirme geçmişi</h2><div id="history" class="small"></div><button style="margin-top:12px" onclick="if(confirm('Geçmiş temizlensin mi?')){localStorage.removeItem('dotHistory');renderHistory()}">Geçmişi temizle</button></section>
+</div><div class="page" id="page-settings"><section class="card"><h2>⚙️ Görünüm</h2><label>Tema</label><select id="theme" onchange="setTheme(this.value)"><option value="default">💜 Mor</option><option value="blue">💙 Mavi</option><option value="amoled">🖤 AMOLED siyah</option></select><p class="small">Ses modu MP3'e dönüştürmez; özgün ses formatını kaydeder. RedNote fotoğraf/video bağlantıları denenir; çoklu görseller ve kısa bağlantılar platformun erişimine bağlıdır.</p></section>
+<section class="card"><h2>💙 DOT / BÜNO Hakkında</h2><p class="small">DOT BÜNO İndirici v4.5 · Büno tarafından geliştirildi.</p><p class="small">Kendi içeriklerini veya indirme iznin olan içerikleri kaydet. Platformların erişim ve oturum kısıtlamaları geçerlidir.</p></section></div>
 <script>
 (function(){setTimeout(function(){const s=document.getElementById('bunoSplash');if(s){s.classList.add('hide');setTimeout(function(){s.remove()},600)}},1800)})();
 const el=id=>document.getElementById(id),val=id=>el(id).value.trim();let busy=false;
+function showPage(page){document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id==='page-'+page));document.querySelectorAll('.tab').forEach(e=>e.classList.toggle('active',e.dataset.page===page));window.scrollTo(0,0)}
+function pasteRednote(){DOT.pasteRednoteClipboard()}
+function downloadRednote(){const u=val('rednoteurl');if(!isRednote(u)){el('rednotestatus').textContent='Geçerli bir RedNote bağlantısı gir.';return}el('url').value=u;detectPlatform();showPage('download');go()}
+function isRednote(u){try{const h=new URL(u).hostname.toLowerCase();return ['rednote.com','xiaohongshu.com','xhslink.com'].some(d=>h===d||h.endsWith('.'+d))}catch(e){return false}}
+function openRednoteHelper(){const u=val('rednoteurl');if(!isRednote(u)){el('rednotestatus').textContent='Önce geçerli bir RedNote bağlantısı gir.';return}DOT.openRednoteHelper(u);el('rednotestatus').textContent='Bağlantı panoya kopyalandı. Tarayıcıda Yapıştır ve Start Parse butonlarını kullan.'}
+function tryPublicStory(){const url=val('storyurl');try{const u=new URL(url);if(!u.hostname.endsWith('instagram.com')||!u.pathname.startsWith('/stories/'))throw Error()}catch(e){el('igstatus').textContent='Geçerli bir Instagram hikâye bağlantısı gir.';return}el('url').value=url;detectPlatform();showPage('download');go()}
+
 function setTheme(t){document.body.className=t==='default'?'':t;localStorage.setItem('dotTheme',t)}let theme=localStorage.getItem('dotTheme')||'default';el('theme').value=theme;setTheme(theme);
 function renderHistory(){let items=[];try{items=JSON.parse(localStorage.getItem('dotHistory')||'[]')}catch(e){}el('history').replaceChildren();if(!items.length){el('history').textContent='Henüz indirme yok.';return}items.slice(0,30).forEach(x=>{let d=document.createElement('div');let b=document.createElement('div');b.className='pill';b.textContent=x.date;let t=document.createElement('div');t.textContent=x.names;d.append(b,t);el('history').append(d)})}renderHistory();
 function login(){if(!val('iguser')||!val('igpass')){el('igstatus').textContent='Kullanıcı adı ve şifre gerekli.';return}DOT.instagramLogin(val('iguser'),val('igpass'));el('igpass').value='';el('igstatus').textContent='Oturum deneniyor…'}
 function detectPlatform(){let u=val('url');let name='Bağlantı bekleniyor';try{let x=new URL(u);let h=x.hostname.toLowerCase();if(h==='instagram.com'||h.endsWith('.instagram.com'))name=x.pathname.includes('/stories/')?'📖 Instagram hikâyesi':x.pathname.includes('/reel/')?'🎞️ Instagram Reels':'📸 Instagram';else if(h==='youtube.com'||h.endsWith('.youtube.com')||h==='youtu.be'||h==='www.youtu.be')name=x.pathname.startsWith('/shorts/')?'🎬 YouTube Shorts':'▶ YouTube';else if(h==='tiktok.com'||h.endsWith('.tiktok.com'))name='🎵 TikTok';else if(h==='x.com'||h.endsWith('.x.com')||h==='twitter.com'||h.endsWith('.twitter.com'))name='𝕏 X';else if(h==='xiaohongshu.com'||h.endsWith('.xiaohongshu.com')||h==='xhslink.com'||h.endsWith('.xhslink.com')||h==='rednote.com'||h.endsWith('.rednote.com'))name='📕 RedNote / Xiaohongshu';else name='🌐 Diğer bağlantı'}catch(e){}el('platform').textContent=name;return name}
 function go(){let u=val('url');try{let x=new URL(u);if(!['http:','https:'].includes(x.protocol))throw Error()}catch(e){el('status').textContent='Geçerli bir bağlantı gir.';return}if(busy)return;busy=true;el('btn').disabled=true;el('status').textContent='Bağlantı işleniyor…';el('progressbox').classList.remove('hidden');el('fill').style.width='0%';DOT.start(u,val('mode'),val('gallery'))}
-window.onNative=function(event,value){if(event==='shared'){let m=(value||'').match(/https?:\/\/[^\s]+/);if(m){el('url').value=m[0];detectPlatform();el('status').textContent='Bağlantı yapıştırıldı, indirmeye hazır.'}return}if(event==='progress'){if(!busy)return;try{let p=JSON.parse(value);el('fill').style.width=Math.max(0,Math.min(100,p.percent))+'%';el('progress').textContent=p.text}catch(e){}return}if(event==='storyDone'){el('igstatus').textContent='✅ Hikâye indirildi: '+value;return}if(event==='ig'||event==='igError'){el('igstatus').textContent=value;return}if(event==='stories'){let out=el('storylist');out.replaceChildren();let items=[];try{items=JSON.parse(value)}catch(e){out.textContent=value;return}items.forEach(item=>{let b=document.createElement('button');b.style='display:block;width:100%;margin:9px 0';b.textContent='⬇️ '+item.type+' · '+item.date;b.onclick=()=>{el('igstatus').textContent='Hikâye indiriliyor…';DOT.instagramStoryDownload(String(item.id))};out.append(b)});if(!items.length)out.textContent='Erişilebilir aktif hikâye bulunamadı.';return}if(event==='status'){el('status').textContent=value;return}busy=false;el('btn').disabled=false;if(event==='done'){el('fill').style.width='100%';el('status').textContent='✅ İndirme tamamlandı! '+value;let h=[];try{h=JSON.parse(localStorage.getItem('dotHistory')||'[]')}catch(e){}h.unshift({date:new Date().toLocaleString('tr-TR'),names:value});localStorage.setItem('dotHistory',JSON.stringify(h.slice(0,30)));renderHistory()}else{el('status').textContent='❌ '+value}}
+window.onNative=function(event,value){if(event==='rednotePaste'){el('rednoteurl').value=value;return}if(event==='shared'){let m=(value||'').match(/https?:\/\/[^\s]+/);if(m){el('url').value=m[0];detectPlatform();el('status').textContent='Bağlantı yapıştırıldı, indirmeye hazır.'}return}if(event==='progress'){if(!busy)return;try{let p=JSON.parse(value);el('fill').style.width=Math.max(0,Math.min(100,p.percent))+'%';el('progress').textContent=p.text}catch(e){}return}if(event==='storyDone'){el('igstatus').textContent='✅ Hikâye indirildi: '+value;return}if(event==='ig'||event==='igError'){el('igstatus').textContent=value;return}if(event==='stories'){let out=el('storylist');out.replaceChildren();let items=[];try{items=JSON.parse(value)}catch(e){out.textContent=value;return}items.forEach(item=>{let b=document.createElement('button');b.style='display:block;width:100%;margin:9px 0';b.textContent='⬇️ '+item.type+' · '+item.date;b.onclick=()=>{el('igstatus').textContent='Hikâye indiriliyor…';DOT.instagramStoryDownload(String(item.id))};out.append(b)});if(!items.length)out.textContent='Erişilebilir aktif hikâye bulunamadı.';return}if(event==='status'){el('status').textContent=value;return}busy=false;el('btn').disabled=false;if(event==='done'){el('fill').style.width='100%';el('status').textContent='✅ İndirme tamamlandı! '+value;let h=[];try{h=JSON.parse(localStorage.getItem('dotHistory')||'[]')}catch(e){}h.unshift({date:new Date().toLocaleString('tr-TR'),names:value});localStorage.setItem('dotHistory',JSON.stringify(h.slice(0,30)));renderHistory()}else{el('status').textContent='❌ '+value}}
 </script>
 </body>
 </html>

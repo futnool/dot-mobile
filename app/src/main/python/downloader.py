@@ -87,7 +87,9 @@ def download(url, mode, gallery, directory):
     try:
         parsed = urlparse(url.strip())
         host = (parsed.hostname or "").lower()
-        is_rednote = host in ("xiaohongshu.com", "xhslink.com") or host.endswith((".xiaohongshu.com", ".xhslink.com"))
+        is_rednote = host in ("xiaohongshu.com", "xhslink.com", "rednote.com") or host.endswith((".xiaohongshu.com", ".xhslink.com", ".rednote.com"))
+        if is_rednote and parsed.path.lower().startswith("/login"):
+            raise RuntimeError("RedNote bağlantısı giriş sayfasına yönlendirilmiş. Bu adres gönderinin gerçek fotoğraf/video adresi değil. RedNote içinden gönderinin Paylaş > Bağlantıyı kopyala seçeneğiyle aldığın orijinal bağlantıyı dene. Giriş isteyen içerik girişsiz indirilemeyebilir.")
         # RedNote public notes and short share links are attempted through yt-dlp.
         # Some photo posts, login-gated notes and short links are not supported by
         # the installed extractor; report that limitation rather than fake success.
@@ -130,6 +132,11 @@ def download(url, mode, gallery, directory):
             opts["http_headers"] = {"Referer": "https://www.xiaohongshu.com/", "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"}
         try:
             with yt_dlp.YoutubeDL(opts) as dl:
+                if is_rednote:
+                    info = dl.extract_info(url, download=False)
+                    webpage = (info or {}).get('webpage_url', '') or (info or {}).get('original_url', '')
+                    if '/login' in urlparse(webpage).path.lower():
+                        raise RuntimeError('RedNote giriş sayfasına yönlendirdi. Paylaş menüsünden doğrudan gönderi bağlantısını kopyala; giriş zorunluysa bu içerik indirilemez.')
                 dl.download([url])
         except Exception as exc:
             if is_rednote:

@@ -15,8 +15,8 @@ android {
         applicationId = "com.dot.mobile"
         minSdk = 29
         targetSdk = 35
-        versionCode = 6
-        versionName = "4.3"
+        versionCode = 7
+        versionName = "4.5"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 }

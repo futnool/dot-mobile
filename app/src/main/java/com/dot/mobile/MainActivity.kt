@@ -1,6 +1,7 @@
 package com.dot.mobile
 
 import android.app.Activity
+import android.net.Uri
 import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -90,6 +91,32 @@ class MainActivity : Activity() {
     }
 
     inner class Bridge {
+        @JavascriptInterface fun pasteRednoteClipboard() {
+            runOnUiThread {
+                val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val value = clip.primaryClip?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString() ?: ""
+                notifyJs("rednotePaste", value)
+            }
+        }
+        @JavascriptInterface fun openRednoteHelper(link: String) {
+            runOnUiThread {
+                try {
+                    val parsed = Uri.parse(link.trim())
+                    val host = (parsed.host ?: "").lowercase()
+                    val valid = listOf("rednote.com", "xiaohongshu.com", "xhslink.com")
+                        .any { host == it || host.endsWith(".$it") }
+                    if (parsed.scheme !in listOf("https", "http") || !valid) {
+                        notifyJs("error", "Geçersiz RedNote bağlantısı")
+                        return@runOnUiThread
+                    }
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("RedNote", link.trim()))
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dy.kukutool.com/rednote-downloader")))
+                } catch (e: Exception) {
+                    notifyJs("error", "Web çözümleyici açılamadı: " + (e.message ?: "Bilinmeyen hata"))
+                }
+            }
+        }
         @JavascriptInterface fun pasteClipboard() {
             runOnUiThread {
                 val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
